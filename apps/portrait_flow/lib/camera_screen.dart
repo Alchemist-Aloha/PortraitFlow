@@ -223,11 +223,11 @@ class _CameraScreenState extends State<CameraScreen>
               requestFullMetadata: false,
             )
           : await openFile(
-              acceptedTypeGroups: const [
+              acceptedTypeGroups: [
                 XTypeGroup(
                   label: 'Images',
-                  extensions: ['jpg', 'jpeg', 'png', 'webp'],
-                  mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+                  extensions: photoExtensions,
+                  mimeTypes: const ['image/jpeg', 'image/png', 'image/webp'],
                 ),
               ],
             );

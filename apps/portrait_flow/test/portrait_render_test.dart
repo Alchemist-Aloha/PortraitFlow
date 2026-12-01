@@ -1,3 +1,4 @@
+import 'dart:io' show File, Platform;
 import 'dart:ui';
 
 import 'package:biometric_crop_overlay/biometric_crop_overlay.dart';
@@ -7,6 +8,25 @@ import 'package:portrait_flow/studio.dart';
 import 'package:print_sheet_composer/print_sheet_composer.dart';
 
 void main() {
+  test('import passes ordinary images through untouched', () async {
+    final png = img.encodePng(img.Image(width: 4, height: 4));
+    expect(identical(await importPhoto(png), png), isTrue);
+  });
+
+  // Set FLASHRAW_SAMPLE to a camera RAW file to exercise a real import.
+  final rawSample = Platform.environment['FLASHRAW_SAMPLE'];
+  test(
+    'import develops camera RAW files into a full-resolution JPEG',
+    () async {
+      final jpeg = await importPhoto(File(rawSample!).readAsBytesSync());
+      final decoded = img.decodeJpg(jpeg)!;
+      expect(decoded.width * decoded.height, greaterThan(1000000));
+      final prepared = await preparePhoto(jpeg);
+      expect(prepared.sourceSize.width, decoded.width);
+    },
+    skip: rawSample == null ? 'FLASHRAW_SAMPLE not set' : false,
+  );
+
   test(
     'digital export samples the original, at the preview crop and selected DPI',
     () async {

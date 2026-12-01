@@ -1,6 +1,7 @@
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:biometric_crop_overlay/biometric_crop_overlay.dart';
+import 'package:flashraw_dart/flashraw_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -154,6 +155,21 @@ class PreparedPhoto {
   final Uint8List bytes;
   final Size size, sourceSize;
 }
+
+/// Desktop picker extensions: RAW only where `dart:ffi` can decode it.
+final photoExtensions = [
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  if (!kIsWeb) ...rawExtensions,
+];
+
+/// Develops a camera RAW file once, at import, into a full-resolution JPEG so
+/// the rest of the pipeline (proxy, render, export, storage) sees plain bytes.
+Future<Uint8List> importPhoto(Uint8List bytes) async => isRawImage(bytes)
+    ? (await runPhotoTask('raw', [bytes])).single as Uint8List
+    : bytes;
 
 Future<PreparedPhoto> preparePhoto(Uint8List bytes) async {
   final [proxy, width, height, sourceWidth, sourceHeight] = await runPhotoTask(

@@ -64,11 +64,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               requestFullMetadata: false,
             )
           : await openFile(
-              acceptedTypeGroups: const [
+              acceptedTypeGroups: [
                 XTypeGroup(
                   label: 'Images',
-                  extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'],
-                  mimeTypes: [
+                  extensions: [...photoExtensions, 'gif'],
+                  mimeTypes: const [
                     'image/jpeg',
                     'image/png',
                     'image/webp',
@@ -95,7 +95,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final store = ref.read(projectsProvider);
     setState(() => _busy = true);
     try {
-      final bytes = await file.readAsBytes();
+      final bytes = await importPhoto(await file.readAsBytes());
       final prepared = await preparePhoto(bytes);
       final controller = BiometricCropController(
         imageSize: prepared.size,

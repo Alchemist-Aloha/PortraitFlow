@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flashraw_dart/flashraw_dart.dart';
 import 'package:image/image.dart' as img;
 import 'package:portrait_matte_onnx/portrait_pixels.dart';
 import 'package:print_sheet_composer/print_sheet_composer.dart';
@@ -9,6 +10,7 @@ import 'package:print_sheet_composer/print_sheet_composer.dart';
 Future<List<Object?>> dispatchPhotoTask((String, List<Object?>) input) async {
   final (task, args) = input;
   return switch (task) {
+    'raw' => [_developRaw(args.single as Uint8List)],
     'prepare' => _prepare(args.single as Uint8List),
     'thumbnail' => [_thumbnail(args.single as Uint8List)],
     'render' => [_render(args)],
@@ -29,6 +31,19 @@ img.Image _decode(Uint8List bytes) {
           image.exif.imageIfd.orientation != 1
       ? img.bakeOrientation(image)
       : image;
+}
+
+Uint8List _developRaw(Uint8List bytes) {
+  final raw = decodeRaw(bytes);
+  return img.encodeJpg(
+    img.Image.fromBytes(
+      width: raw.width,
+      height: raw.height,
+      bytes: raw.rgba.buffer,
+      numChannels: 4,
+    ),
+    quality: 95,
+  );
 }
 
 List<Object?> _prepare(Uint8List bytes) {
