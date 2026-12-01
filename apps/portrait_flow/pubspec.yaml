@@ -12,7 +12,9 @@ dependencies:
   flutter:
     sdk: flutter
   biometric_crop_overlay:
-    path: ../../packages/biometric_crop_overlay
+    git:
+      url: https://github.com/Alchemist-Aloha/biometric_crop_overlay.git
+      ref: fa3c6155b2e5b169ac66bfbac7fa768f7ae5ff31
   camera: ^0.11.0
   camera_desktop: ^2.0.0
   desktop_drop: ^0.7.0
@@ -26,9 +28,13 @@ dependencies:
   material_ui: ^1.1.0
   pdf: ^3.11.3
   portrait_matte_onnx:
-    path: ../../packages/portrait_matte_onnx
+    git:
+      url: https://github.com/Alchemist-Aloha/portrait_matte_onnx.git
+      ref: c2e38e0e968ddb8bdc83fc67cfb57e284ebe6afd
   print_sheet_composer:
-    path: ../../packages/print_sheet_composer
+    git:
+      url: https://github.com/Alchemist-Aloha/print_sheet_composer.git
+      ref: 09c29456566ae79ae5f2e9b036516241dbca118a
   printing: ^5.14.2
   share_plus: ^12.0.0
   web: ^1.1.1

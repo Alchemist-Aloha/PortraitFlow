@@ -4,6 +4,3 @@ environment:
   sdk: '>=3.12.0 <4.0.0'
 workspace:
   - apps/portrait_flow
-  - packages/biometric_crop_overlay
-  - packages/portrait_matte_onnx
-  - packages/print_sheet_composer

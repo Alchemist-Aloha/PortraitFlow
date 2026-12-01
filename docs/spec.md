@@ -2,7 +2,7 @@
 
 Passport Studio is an offline-first, cross-platform Flutter application for capturing, aligning, matting, and printing biometric passport and visa photographs across Android, iOS, macOS, Windows, Linux, and Web. Every image operation runs locally on the device. No user photo leaves the machine, which eliminates server inference costs and solves the core privacy objection people have with online ID photo tools.
 
-The codebase is structured as a Dart pub workspace targeting Flutter 3.44+ and Dart 3.12+, using Swift Package Manager as the default Apple dependency mechanism. Rather than burying reusable math and ML plumbing inside app-specific widgets, three core subsystems are isolated into standalone packages ready to publish on pub.dev.
+The Flutter app uses a Dart pub workspace targeting Flutter 3.44+ and Dart 3.12+, with Swift Package Manager as the default Apple dependency mechanism. The app resolves its three standalone packages from pinned GitHub commits until their pub.dev releases are available.
 
 ---
 
@@ -13,21 +13,10 @@ The project separates UI orchestration from compute-heavy imaging and inference 
 \`\`\`text
 passport\_studio\_workspace/
 ├── pubspec.yaml                       # Dart workspace root
-├── apps/
-│   └── passport\_studio/               # Main Material 3 Flutter application
-│       ├── lib/
-│       │   ├── core/                  # Theme tokens, router, error types
-│       │   ├── features/
-│       │   │   ├── home/              # Preset catalog & recent local projects
-│       │   │   ├── capture/           # Live camera & image import
-│       │   │   ├── editor/            # Matting, crop, color, compliance checks
-│       │   │   └── export/            # Sheet preview, PDF/image save & print
-│       │   └── main.dart
-│       └── assets/models/             # Quantized ONNX weights
-└── packages/
-    ├── portrait\_matte\_onnx/           # Publishable Flutter plugin wrapper
-    ├── print\_sheet\_composer/          # Publishable pure-Dart layout engine
-    └── biometric\_crop\_overlay/        # Publishable Material 3 crop widget
+└── apps/
+    └── portrait\_flow/                 # Main Material 3 Flutter application
+        ├── lib/
+        └── assets/models/             # Quantized ONNX weights
 
 \`\`\`
 
