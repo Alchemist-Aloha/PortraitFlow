@@ -17,7 +17,13 @@ export 'portrait_pixels.dart'
 /// Interface for a reusable portrait matting session.
 abstract interface class PortraitMatteEngine {
   Future<void> initialize(MattingModelSpec spec);
-  Future<MatteResult> extractMatte(Uint8List imageBytes);
+
+  /// Predicts alpha after an optional clockwise quarter-turn of the
+  /// EXIF-normalized input. The result is always in unturned source order.
+  Future<MatteResult> extractMatte(
+    Uint8List imageBytes, {
+    int clockwiseQuarterTurns = 0,
+  });
   Future<Uint8List> compositeBackground({
     required Uint8List sourceImageBytes,
     required MatteResult matte,
@@ -43,11 +49,20 @@ class OnnxPortraitMatteEngine implements PortraitMatteEngine {
   }
 
   @override
-  Future<MatteResult> extractMatte(Uint8List imageBytes) async {
+  Future<MatteResult> extractMatte(
+    Uint8List imageBytes, {
+    int clockwiseQuarterTurns = 0,
+  }) async {
     final model = _model;
     if (model == null) throw StateError('Initialize a matting model first.');
     final spec = _spec;
-    final (tensor, geometry) = await _tensor(imageBytes, spec, pixels);
+    final turns = clockwiseQuarterTurns % 4;
+    final (tensor, geometry) = await _tensor(
+      imageBytes,
+      spec,
+      pixels,
+      turns: turns,
+    );
     final timer = Stopwatch();
     final alpha = await model.run(tensor, spec.inputSize, (outputs) async {
       final output = outputs.values.first;
@@ -67,10 +82,11 @@ class OnnxPortraitMatteEngine implements PortraitMatteEngine {
       alpha.$2,
       alpha.$3,
       spec.normalizeOutput,
+      turns,
     ]);
     return MatteResult(
-      width: geometry[0] as int,
-      height: geometry[1] as int,
+      width: geometry[turns.isOdd ? 1 : 0],
+      height: geometry[turns.isOdd ? 0 : 1],
       alphaChannel: result.single as Uint8List,
       inferenceTime: timer.elapsed,
     );
@@ -225,6 +241,30 @@ class PortraitFace {
       math.pi;
 }
 
+/// The upright model view of a face and its transform back to the
+/// EXIF-normalized source. Coordinates are measured from image edges.
+class OrientedPortraitFace {
+  const OrientedPortraitFace(
+    this.face,
+    this.clockwiseQuarterTurns,
+    this.sourceSize,
+  );
+
+  final PortraitFace face;
+  final int clockwiseQuarterTurns;
+  final Size sourceSize;
+
+  Offset sourcePoint(Offset point) => switch (clockwiseQuarterTurns) {
+    1 => Offset(point.dy, sourceSize.height - point.dx),
+    2 => Offset(sourceSize.width - point.dx, sourceSize.height - point.dy),
+    3 => Offset(sourceSize.width - point.dy, point.dx),
+    _ => point,
+  };
+
+  Offset get leftEye => sourcePoint(face.leftEye);
+  Offset get rightEye => sourcePoint(face.rightEye);
+}
+
 /// BlazeFace short-range detector. Returns null unless exactly one face is found.
 class BlazeFaceDetector {
   BlazeFaceDetector(String assetPath, {this.pixels})
@@ -240,29 +280,66 @@ class BlazeFaceDetector {
 
   Future<PortraitFace?> detect(Uint8List bytes) async {
     final (tensor, geometry) = await _tensor(bytes, _input, pixels);
+    return (await _infer(tensor, geometry))?.face;
+  }
+
+  /// Checks upright first, then quarter-turn views if needed. A rotated view
+  /// must show one confident face with the mouth below the eyes.
+  Future<OrientedPortraitFace?> detectUpright(Uint8List bytes) async {
+    final (tensor, geometry) = await _tensor(bytes, _input, pixels);
+    final sourceSize = Size(geometry[0].toDouble(), geometry[1].toDouble());
+    final original = await _infer(tensor, geometry);
+    if (original != null && original.upright && original.score >= .8) {
+      return OrientedPortraitFace(original.face, 0, sourceSize);
+    }
+    var best = (original?.upright ?? false) ? original : null;
+    var bestTurn = 0;
+    for (final turn in const [1, 3, 2]) {
+      final rotated = await _dispatch(pixels, 'turnModelInput', [
+        tensor,
+        geometry,
+        turn,
+      ]);
+      final result = await _infer(
+        rotated.first as Float32List,
+        (rotated.last as List).cast<int>(),
+      );
+      if (result != null &&
+          result.upright &&
+          result.score >= .7 &&
+          (best == null || result.score > best.score + .05)) {
+        best = result;
+        bestTurn = turn;
+      }
+    }
+    return best == null
+        ? null
+        : OrientedPortraitFace(best.face, bestTurn, sourceSize);
+  }
+
+  Future<_FaceDetection?> _infer(Float32List tensor, List<int> geometry) async {
     final data = await _model.run(tensor, 128, (outputs) async {
       final boxes = outputs.values.singleWhere((v) => v.shape.last == 16);
       final scores = outputs.values.singleWhere((v) => v.shape.last == 1);
       return (await boxes.asFlattenedList(), await scores.asFlattenedList());
     });
-    return _readFace(
-      tensor,
-      geometry.map((v) => v as int).toList(growable: false),
-      data,
-    );
+    return _readFace(tensor, geometry, data);
   }
 
   Future<void> dispose() => _model.dispose();
 }
 
-PortraitFace? _readFace(
+typedef _FaceDetection = ({PortraitFace face, double score, bool upright});
+
+_FaceDetection? _readFace(
   Float32List tensor,
   List<int> geometry,
   (List<dynamic>, List<dynamic>) data,
 ) {
   final [width, height, size, px, py, fittedWidth, fittedHeight] = geometry;
   final (boxes, scores) = data;
-  final candidates = <({double score, Rect rect, Offset left, Offset right})>[];
+  final candidates =
+      <({double score, Rect rect, Offset left, Offset right, Offset mouth})>[];
   Offset point(double x, double y) =>
       Offset((x - px) * width / fittedWidth, (y - py) * height / fittedHeight);
   for (var i = 0; i < 896; i++) {
@@ -282,6 +359,7 @@ PortraitFace? _readFace(
       rect: rect,
       left: point(x + raw(4), y + raw(5)),
       right: point(x + raw(6), y + raw(7)),
+      mouth: point(x + raw(10), y + raw(11)),
     ));
   }
   if (candidates.isEmpty) return null;
@@ -291,7 +369,8 @@ PortraitFace? _readFace(
   var tl = Offset.zero,
       br = Offset.zero,
       left = Offset.zero,
-      right = Offset.zero;
+      right = Offset.zero,
+      mouth = Offset.zero;
   for (final c in candidates) {
     final intersection = anchor.intersect(c.rect);
     final area = intersection.isEmpty
@@ -308,12 +387,20 @@ PortraitFace? _readFace(
     br += c.rect.bottomRight * c.score;
     left += c.left * c.score;
     right += c.right * c.score;
+    mouth += c.mouth * c.score;
     total += c.score;
   }
   if (total == 0) return null;
   final bounds = Rect.fromPoints(tl / total, br / total);
   left /= total;
   right /= total;
+  final eyes = right - left;
+  final belowEyes = mouth / total - (left + right) / 2;
+  final upright =
+      eyes.dx > eyes.dy.abs() &&
+      belowEyes.dy > bounds.height * .12 &&
+      (eyes.dx * belowEyes.dy - eyes.dy * belowEyes.dx) >
+          eyes.distance * bounds.height * .12;
   final center = bounds.center;
   double luminance(int sign) {
     var sum = 0.0;
@@ -345,11 +432,15 @@ PortraitFace? _readFace(
     return sum / 25;
   }
 
-  return PortraitFace(
-    bounds: bounds,
-    leftEye: left,
-    rightEye: right,
-    lightingImbalance: (luminance(-1) - luminance(1)).abs(),
+  return (
+    face: PortraitFace(
+      bounds: bounds,
+      leftEye: left,
+      rightEye: right,
+      lightingImbalance: (luminance(-1) - luminance(1)).abs(),
+    ),
+    score: candidates.first.score,
+    upright: upright,
   );
 }
 
@@ -361,16 +452,18 @@ Future<List<Object?>> _dispatch(
     ? pixels(task, data)
     : compute(runMattingPixels, (task, data));
 
-Future<(Float32List, List<Object?>)> _tensor(
+Future<(Float32List, List<int>)> _tensor(
   Uint8List bytes,
   MattingModelSpec spec,
-  PixelDispatcher? pixels,
-) async {
+  PixelDispatcher? pixels, {
+  int turns = 0,
+}) async {
   final result = await _dispatch(pixels, 'matteTensor', [
     bytes,
     spec.inputSize,
     spec.channelMean,
     spec.channelStd,
+    turns,
   ]);
-  return (result.first as Float32List, (result.last as List).cast<Object?>());
+  return (result.first as Float32List, (result.last as List).cast<int>());
 }

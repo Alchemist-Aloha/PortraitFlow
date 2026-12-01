@@ -406,7 +406,10 @@ class ExportPortrait {
   final bool printOnOpen;
 }
 
-Future<MatteResult> makeMatte(Uint8List proxy) async {
+Future<MatteResult> makeMatte(
+  Uint8List proxy, {
+  int clockwiseQuarterTurns = 0,
+}) async {
   final profiles = [
     if (!kIsWeb)
       MattingModelSpec.modnetPhotographic('assets/models/modnet.onnx'),
@@ -417,7 +420,10 @@ Future<MatteResult> makeMatte(Uint8List proxy) async {
     for (final spec in profiles) {
       try {
         await engine.initialize(spec);
-        return await engine.extractMatte(proxy);
+        return await engine.extractMatte(
+          proxy,
+          clockwiseQuarterTurns: clockwiseQuarterTurns,
+        );
       } catch (_) {
         if (identical(spec, profiles.last)) rethrow;
       }
@@ -428,13 +434,13 @@ Future<MatteResult> makeMatte(Uint8List proxy) async {
   }
 }
 
-Future<PortraitFace?> findFace(Uint8List proxy) async {
+Future<OrientedPortraitFace?> findUprightFace(Uint8List proxy) async {
   final detector = BlazeFaceDetector(
     'assets/models/blazeface.onnx',
     pixels: runPhotoTask,
   );
   try {
-    return await detector.detect(proxy);
+    return await detector.detectUpright(proxy);
   } finally {
     await detector.dispose();
   }

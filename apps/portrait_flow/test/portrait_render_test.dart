@@ -45,6 +45,39 @@ void main() {
       expect(result.getPixel(150, 150).r, 0);
     },
   );
+
+  test(
+    'a saved clockwise rotation turns exported pixels, not the page',
+    () async {
+      final source = img.Image(width: 120, height: 80, numChannels: 3);
+      for (final p in source) {
+        p.setRgb(p.y < 40 ? 240 : 0, p.y >= 40 ? 240 : 0, 0);
+      }
+      final controller = BiometricCropController(
+        imageSize: const Size(120, 80),
+        aspectRatio: 1,
+      )..setRollDegrees(90);
+      addTearDown(controller.dispose);
+      final edits = EditSessionState(
+        preset: presets.first,
+        crop: controller.value,
+        background: 0xffffffff,
+        replaceBackground: false,
+      );
+      final restored = EditSessionState.fromMap(edits.toMap());
+      final bytes = await renderPortrait((
+        bytes: img.encodePng(source),
+        proxy: const Size(120, 80),
+        matte: null,
+        edit: restored,
+        dpi: 300,
+      ));
+      final result = img.decodePng(bytes)!;
+      expect((result.width, result.height), (600, 600));
+      expect(result.getPixel(150, 300).g, 240);
+      expect(result.getPixel(450, 300).r, 240);
+    },
+  );
 }
 
 const _square = PhysicalSize(25.4, 25.4);

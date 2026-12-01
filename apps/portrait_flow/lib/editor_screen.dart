@@ -93,8 +93,8 @@ class _EditorState extends ConsumerState<_Editor> {
   late final BiometricCropController _crop;
   late final EditHistory _history;
   late final LocalProjects _store;
-  PortraitFace? _face;
-  Rect? _estimatedHead;
+  OrientedPortraitFace? _face;
+  ({Offset crown, Offset chin})? _estimatedHead;
   MatteResult? _matte;
   MemoryImage? _preview;
   EditSessionState? _before;
@@ -123,7 +123,6 @@ class _EditorState extends ConsumerState<_Editor> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _history.load(seed.copyWith(crop: _crop.value));
-      _processMatte();
       _processFace();
     });
   }
@@ -134,7 +133,10 @@ class _EditorState extends ConsumerState<_Editor> {
       _matteError = null;
     });
     try {
-      final matte = await makeMatte(_portrait.photo.bytes);
+      final matte = await makeMatte(
+        _portrait.photo.bytes,
+        clockwiseQuarterTurns: _face?.clockwiseQuarterTurns ?? 0,
+      );
       if (!mounted) return;
       setState(() {
         _matte = matte;
@@ -155,47 +157,58 @@ class _EditorState extends ConsumerState<_Editor> {
 
   Future<void> _processFace() async {
     try {
-      final face = await findFace(_portrait.photo.bytes);
+      final face = await findUprightFace(_portrait.photo.bytes);
       if (!mounted) return;
       setState(() => _face = face);
       _refreshHead();
       if (face != null &&
           _portrait.autoFit &&
           !_history.canUndo &&
+          !_history.canRedo &&
           _before == null) {
         _fit(saveAsUndo: false);
       }
     } catch (_) {
       // Manual framing remains available if inference is unavailable.
     } finally {
-      if (mounted) setState(() => _faceLoading = false);
+      if (mounted) {
+        setState(() => _faceLoading = false);
+        _processMatte();
+      }
     }
   }
 
   void _refreshHead() {
     final face = _face;
     if (face == null) return;
-    final bounds = face.bounds;
+    final bounds = face.face.bounds;
     var crown = math.max(0.0, bounds.top - bounds.height * .24);
     final matte = _matte;
     if (matte != null) {
-      final x1 = (bounds.center.dx - bounds.width * .17).round().clamp(
+      final size = face.clockwiseQuarterTurns.isOdd
+          ? Size(matte.height.toDouble(), matte.width.toDouble())
+          : face.sourceSize;
+      final x1 = (bounds.center.dx - bounds.width * .17).floor().clamp(
         0,
-        matte.width - 1,
+        size.width.toInt() - 1,
       );
-      final x2 = (bounds.center.dx + bounds.width * .17).round().clamp(
+      final x2 = (bounds.center.dx + bounds.width * .17).floor().clamp(
         x1,
-        matte.width - 1,
+        size.width.toInt() - 1,
       );
-      final y1 = (bounds.top - bounds.height * .65).round().clamp(
+      final y1 = (bounds.top - bounds.height * .65).floor().clamp(
         0,
-        matte.height - 1,
+        size.height.toInt() - 1,
       );
-      final y2 = bounds.center.dy.round().clamp(y1, matte.height - 1);
+      final y2 = bounds.center.dy.floor().clamp(y1, size.height.toInt() - 1);
       for (var y = y1; y < y2; y++) {
         var hits = 0;
         for (var x = x1; x <= x2; x++) {
-          if (matte.alphaChannel[y * matte.width + x] >= 150) hits++;
+          final p = face.sourcePoint(Offset(x + .5, y + .5));
+          if (matte.alphaChannel[p.dy.floor() * matte.width + p.dx.floor()] >=
+              150) {
+            hits++;
+          }
         }
         if (hits >= (x2 - x1 + 1) * .67) {
           crown = y.toDouble();
@@ -204,11 +217,9 @@ class _EditorState extends ConsumerState<_Editor> {
       }
     }
     setState(
-      () => _estimatedHead = Rect.fromLTRB(
-        bounds.left,
-        crown,
-        bounds.right,
-        bounds.bottom,
+      () => _estimatedHead = (
+        crown: face.sourcePoint(Offset(bounds.center.dx, crown)),
+        chin: face.sourcePoint(bounds.bottomCenter),
       ),
     );
   }
@@ -279,7 +290,8 @@ class _EditorState extends ConsumerState<_Editor> {
     if (saveAsUndo) _begin();
     final preset = edit.preset;
     _crop.snapToLandmarks(
-      headBounds: head,
+      headBounds: face.face.bounds,
+      headAxis: head.chin - head.crown,
       leftEye: face.leftEye,
       rightEye: face.rightEye,
       targetHeadRatio: (preset.headMin + preset.headMax) / 2,
@@ -661,9 +673,11 @@ class _EditorState extends ConsumerState<_Editor> {
                         ),
                       ),
                       if (_matting)
-                        const Text(
-                          'Removing background…',
-                          style: TextStyle(
+                        Text(
+                          _faceLoading
+                              ? 'Checking orientation…'
+                              : 'Removing background…',
+                          style: const TextStyle(
                             color: Color(0xffd0d8de),
                             fontSize: 12,
                           ),
@@ -699,10 +713,14 @@ class _EditorState extends ConsumerState<_Editor> {
                       ? LinearProgressIndicator(
                           value: .5,
                           color: colors.primary,
-                          semanticsLabel: 'Removing background',
+                          semanticsLabel: _faceLoading
+                              ? 'Checking orientation'
+                              : 'Removing background',
                         )
-                      : const LinearProgressIndicator(
-                          semanticsLabel: 'Removing background',
+                      : LinearProgressIndicator(
+                          semanticsLabel: _faceLoading
+                              ? 'Checking orientation'
+                              : 'Removing background',
                         ),
                 ),
               Positioned(
@@ -929,15 +947,19 @@ class _EditorState extends ConsumerState<_Editor> {
         _slider(
           'Rotation',
           edit.crop.rollDegrees,
-          -15,
-          15,
-          300,
+          -180,
+          180,
+          3600,
           '${edit.crop.rollDegrees.toStringAsFixed(1)}°',
           (v) {
             final was = _crop.value.rollDegrees;
-            _crop.setRollDegrees(v);
-            if (v == 0 &&
-                was != 0 &&
+            // Start each update from the pre-drag crop so passing a diagonal
+            // does not leave the image permanently zoomed in.
+            _crop.value = BiometricCropValue(
+              _before?.crop.rect ?? _crop.value.rect,
+              v,
+            );
+            if ((was < 0 && v >= 0 || was > 0 && v <= 0) &&
                 !kIsWeb &&
                 (defaultTargetPlatform == TargetPlatform.android ||
                     defaultTargetPlatform == TargetPlatform.iOS)) {
@@ -1197,7 +1219,7 @@ class _EditorState extends ConsumerState<_Editor> {
     final face = _face, head = _estimatedHead;
     final headRatio = head == null
         ? null
-        : ((crop.project(head.bottomCenter) - crop.project(head.topCenter)).dy /
+        : ((crop.project(head.chin) - crop.project(head.crown)).dy /
               crop.rect.height);
     final eyes = face == null
         ? null
@@ -1208,7 +1230,7 @@ class _EditorState extends ConsumerState<_Editor> {
         : eyes / crop.rect.height * preset.size.heightMm;
     final roll = face == null
         ? null
-        : (face.rollDegrees + crop.rollDegrees).abs();
+        : _eyeTilt(crop.project(face.rightEye) - crop.project(face.leftEye));
     final source = _portrait.photo.sourceSize, proxy = _portrait.photo.size;
     final dpi =
         math.min(
@@ -1261,6 +1283,9 @@ class _EditorState extends ConsumerState<_Editor> {
       ),
     ];
   }
+
+  double _eyeTilt(Offset eyes) =>
+      (math.atan2(eyes.dy, eyes.dx) * 180 / math.pi).abs();
 
   Widget _checkTile(_Check check) {
     final theme = Theme.of(context), colors = theme.colorScheme;

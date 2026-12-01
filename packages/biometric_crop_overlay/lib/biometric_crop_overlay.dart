@@ -55,7 +55,8 @@ class BiometricCropController extends ChangeNotifier {
     double targetHeight,
     double roll,
   ) {
-    final angle = roll.clamp(-15.0, 15.0) * math.pi / 180;
+    final degrees = roll.clamp(-180.0, 180.0);
+    final angle = degrees * math.pi / 180;
     final c = math.cos(angle).abs(), s = math.sin(angle).abs();
     final wFactor = c * _aspectRatio + s;
     final hFactor = s * _aspectRatio + c;
@@ -75,7 +76,7 @@ class BiometricCropController extends ChangeNotifier {
         width: height * _aspectRatio,
         height: height,
       ),
-      roll.clamp(-15.0, 15.0),
+      degrees,
     );
   }
 
@@ -91,6 +92,7 @@ class BiometricCropController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Rotates clockwise by up to half a turn; negative values turn left.
   void setRollDegrees(double degrees) =>
       value = BiometricCropValue(value.rect, degrees);
   void reset() =>
@@ -102,16 +104,16 @@ class BiometricCropController extends ChangeNotifier {
     required Offset rightEye,
     required double targetHeadRatio,
     required double targetEyeFromBottom,
+    Offset? headAxis,
   }) {
     if (headBounds.isEmpty || targetHeadRatio <= 0 || leftEye == rightEye)
       return;
     final slope = rightEye - leftEye;
-    final roll = (-math.atan2(slope.dy, slope.dx) * 180 / math.pi).clamp(
-      -15.0,
-      15.0,
-    );
-    final angle = roll * math.pi / 180;
-    final height = headBounds.height * math.cos(angle) / targetHeadRatio;
+    final angle = -math.atan2(slope.dy, slope.dx);
+    final roll = angle * 180 / math.pi;
+    final axis = headAxis ?? Offset(0, headBounds.height);
+    final height = _rotate(axis, angle).dy / targetHeadRatio;
+    if (height <= 0) return;
     final feasible = _constrain(headBounds.center, height, roll).rect.height;
     final eyes = Offset.lerp(leftEye, rightEye, 0.5)!;
     final center =

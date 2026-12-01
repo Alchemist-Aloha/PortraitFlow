@@ -16,11 +16,17 @@ List<Object?> runMattingPixels((String, List<Object?>) job) {
   final (task, data) = job;
   return switch (task) {
     'matteTensor' => _tensorTask(data),
+    'turnModelInput' => _turnModelInput(
+      data[0] as Float32List,
+      _geometry(data[1] as List),
+      data[2] as int,
+    ),
     'matteMask' => [
       _mask((
         _geometry(data[0] as List),
         (data[1] as List, data[2] as int, data[3] as int),
         data[4] as bool,
+        data.length > 5 ? data[5] as int : 0,
       )),
     ],
     'matteComposite' => [
@@ -53,10 +59,47 @@ List<Object?> _tensorTask(List<Object?> data) {
     channelStd: (data[3] as List).cast<double>(),
   );
   final prepared = _prepare((data[0] as Uint8List, spec));
-  final g = prepared.geometry;
+  final turns = data.length > 4 ? (data[4] as int) % 4 : 0;
+  return _turnModelInput(prepared.tensor, prepared.geometry, turns);
+}
+
+// Rotate the letterboxed tensor and its content rectangle together. The
+// padding can differ by one pixel on opposite sides.
+List<Object?> _turnModelInput(Float32List tensor, _Geometry g, int turns) {
+  final n = g.size;
+  if (turns == 0) {
+    return [
+      tensor,
+      [g.width, g.height, n, g.x, g.y, g.fittedWidth, g.fittedHeight],
+    ];
+  }
+  final plane = n * n;
+  final rotated = Float32List(tensor.length);
+  for (var y = 0; y < n; y++) {
+    for (var x = 0; x < n; x++) {
+      final i = y * n + x;
+      final j = switch (turns) {
+        1 => x * n + (n - 1 - y),
+        2 => plane - 1 - i,
+        _ => (n - 1 - x) * n + y,
+      };
+      rotated[j] = tensor[i];
+      rotated[j + plane] = tensor[i + plane];
+      rotated[j + 2 * plane] = tensor[i + 2 * plane];
+    }
+  }
+  final w = g.fittedWidth, h = g.fittedHeight;
+  final (x, y) = switch (turns) {
+    1 => (n - g.y - h, g.x),
+    2 => (n - g.x - w, n - g.y - h),
+    _ => (g.y, n - g.x - w),
+  };
   return [
-    prepared.tensor,
-    [g.width, g.height, g.size, g.x, g.y, g.fittedWidth, g.fittedHeight],
+    rotated,
+    if (turns.isOdd)
+      [g.height, g.width, n, x, y, h, w]
+    else
+      [g.width, g.height, n, x, y, w, h],
   ];
 }
 
@@ -174,9 +217,15 @@ img.Image _decode(Uint8List bytes) {
 }
 
 Uint8List _mask(
-  (_Geometry geometry, (List<dynamic>, int, int) alpha, bool normalize) input,
+  (
+    _Geometry geometry,
+    (List<dynamic>, int, int) alpha,
+    bool normalize,
+    int turns,
+  )
+  input,
 ) {
-  final (g, (values, width, height), normalize) = input;
+  final (g, (values, width, height), normalize, turns) = input;
   if (values.length < width * height) {
     throw StateError('Incomplete alpha tensor.');
   }
@@ -211,7 +260,15 @@ Uint8List _mask(
       final b =
           (values[jy * width + ix] as num) * (1 - fx) +
           (values[jy * width + jx] as num) * fx;
-      out[y * g.width + x] =
+      // Scatter straight into source order so the preview, brush and export
+      // all keep their original coordinate system.
+      final i = switch (turns) {
+        1 => (g.width - 1 - x) * g.height + y,
+        2 => out.length - 1 - (y * g.width + x),
+        3 => x * g.height + (g.height - 1 - y),
+        _ => y * g.width + x,
+      };
+      out[i] =
           (((a * (1 - fy) + b * fy - min) / (max - min)).clamp(0.0, 1.0) * 255)
               .round();
     }

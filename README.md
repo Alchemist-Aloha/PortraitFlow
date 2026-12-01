@@ -2,6 +2,8 @@
 
 An offline Flutter studio for passport and visa photos. Choose a document format, import or capture a portrait, adjust framing and background, then export a digital JPEG/PNG or an exact-size print sheet. Photos and edits remain in local project storage until you delete the project. Check the issuing authority’s current rules before submission; some do not accept replaced backgrounds.
 
+On import, PortraitFlow checks whether the face is sideways or upside down before auto-cropping. If it cannot identify an upright face, it leaves the crop for you to adjust. In **Crop**, use **Rotation** for any angle from −180° to +180°. The editor preview and exports use the same rotation.
+
 ## Run
 
 Use Flutter 3.44+ and Dart 3.12+.

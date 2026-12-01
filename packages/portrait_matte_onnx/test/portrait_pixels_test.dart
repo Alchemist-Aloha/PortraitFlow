@@ -44,6 +44,41 @@ void main() {
     expect(matte, List<int>.filled(8, 255));
   });
 
+  test('a quarter-turned model mask returns to the original pixel order', () {
+    final photo = img.Image(width: 3, height: 2, numChannels: 3);
+    for (final p in photo) {
+      p.setRgb(p.x == 0 && p.y == 1 ? 255 : 0, 0, 0);
+    }
+    final png = img.encodePng(photo);
+    for (final (turn, index) in [(1, 1), (2, 5), (3, 7)]) {
+      final [tensor, geometry] = runMattingPixels((
+        'matteTensor',
+        [
+          png,
+          3,
+          [.5, .5, .5],
+          [.5, .5, .5],
+          turn,
+        ],
+      ));
+      final plane = (tensor as Float32List).sublist(0, 9);
+      expect(plane[index], 1);
+      expect(plane.where((p) => p == 1), hasLength(1));
+      final matte = runMattingPixels((
+        'matteMask',
+        [
+          geometry,
+          [for (final v in plane) (1 + v) / 2],
+          3,
+          3,
+          false,
+          turn,
+        ],
+      )).single;
+      expect(matte, [0, 0, 0, 255, 0, 0]);
+    }
+  });
+
   test(
     'color replacement preserves opaque foreground and clears transparent pixels',
     () {
