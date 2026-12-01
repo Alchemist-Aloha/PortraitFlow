@@ -1,6 +1,6 @@
 # PortraitFlow
 
-An offline Flutter studio for passport and visa photos. Choose a document format, import or capture a portrait, adjust framing and background, then export a digital JPEG/PNG or an exact-size print sheet. Photos and edits remain in local project storage until you delete the project. Check the issuing authority’s current rules before submission; some do not accept replaced backgrounds.
+An offline Flutter studio for passport and visa photos. Choose a document format, import or capture a portrait (camera RAW files such as DNG, CR3, NEF and ARW are supported outside the web build), adjust framing and background, then export a digital JPEG/PNG or an exact-size print sheet. Photos and edits remain in local project storage until you delete the project. Check the issuing authority’s current rules before submission; some do not accept replaced backgrounds.
 
 On import, PortraitFlow checks whether the face is sideways or upside down before auto-cropping. If it cannot identify an upright face, it leaves the crop for you to adjust. In **Crop**, use **Rotation** for any angle from −180° to +180°. The editor preview and exports use the same rotation.
 
@@ -16,7 +16,7 @@ flutter run -d linux
 
 Linux needs the GTK, GStreamer development libraries (core, app, and video), GStreamer camera plugins, and CUPS development libraries. For macOS use 14+; for iOS use 16+. Flutter configures Apple plugin dependencies via Swift Package Manager. On desktops, saving a file and printing use the OS dialogs; Linux offers Save to Disk instead of a file share sheet.
 
-For a self-contained web deployment:
+The web version is live at https://alchemist-aloha.github.io/PortraitFlow/ and is redeployed by CI on every push to `main`. For a self-contained web deployment:
 
 ```sh
 cd apps/portrait_flow

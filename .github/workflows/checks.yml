@@ -19,4 +19,25 @@ jobs:
       - working-directory: apps/portrait_flow
         run: flutter test --no-pub test/portrait_render_test.dart
       - working-directory: apps/portrait_flow
-        run: sh tool/build_web.sh --no-wasm-dry-run
+        run: sh tool/build_web.sh --no-wasm-dry-run --base-href /PortraitFlow/
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/portrait_flow/build/web
+
+  pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
