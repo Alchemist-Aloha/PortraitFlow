@@ -11,10 +11,11 @@ import 'package:print_sheet_composer/print_sheet_composer.dart';
 import 'photo_worker.dart';
 
 enum Region {
-  popular('Popular'),
+  popular('All documents'),
   americas('Americas'),
   europe('Europe'),
   asiaPacific('Asia-Pacific'),
+  sizes('Common sizes'),
   custom('Custom');
 
   const Region(this.label);
@@ -32,24 +33,55 @@ class DocumentPreset {
     this.headMax,
     this.eyeMinMm,
     this.eyeMaxMm,
-    this.background,
-  );
+    this.background, {
+    this.backgroundRule,
+    this.captureNote,
+    this.crownGapMm,
+    this.illustratedCrownFromTop,
+    this.excludeHair = false,
+  });
+
+  const DocumentPreset.commonSize(String id, String name, PhysicalSize size)
+    : this(
+        id,
+        name,
+        'Dimensions only',
+        Region.sizes,
+        size,
+        null,
+        null,
+        null,
+        null,
+        0xffffffff,
+      );
   final String id, name, detail;
   final Region region;
   final PhysicalSize size;
-  final double headMin, headMax;
+  final double? headMin, headMax;
   final double? eyeMinMm, eyeMaxMm;
   final int background;
+  final String? backgroundRule, captureNote;
+  final ({double min, double max})? crownGapMm;
+  final double? illustratedCrownFromTop;
+  final bool excludeHair;
+
   String get dimensions => '${mm(size.widthMm)} × ${mm(size.heightMm)} mm';
   String get headRange =>
-      '${(headMin * 100).round()}–${(headMax * 100).round()}%';
-  String get eyeRange => eyeMinMm == null
-      ? 'Not specified'
-      : '${mm(eyeMinMm!)}–${mm(eyeMaxMm!)} mm';
+      '${mm(headMin! * size.heightMm)}–${mm(headMax! * size.heightMm)} mm';
+  String get eyeRange => '${mm(eyeMinMm!)}–${mm(eyeMaxMm!)} mm';
+  String get crownRange => '${mm(crownGapMm!.min)}–${mm(crownGapMm!.max)} mm';
+  double? get targetHeadRatio =>
+      headMin == null ? null : (headMin! + headMax!) / 2;
+  double get targetCrownFromTop => switch (crownGapMm) {
+    final gap? => (gap.min + gap.max) / (2 * size.heightMm),
+    null =>
+      illustratedCrownFromTop ??
+          (region == Region.custom ? .88 - targetHeadRatio! : .15),
+  };
   double get aspectRatio => size.widthMm / size.heightMm;
   CropGuides get guides => CropGuides(
-    headMin: headMin,
-    headMax: headMax,
+    headMin: headMin!,
+    headMax: headMax!,
     eyeMinFromBottom: eyeMinMm == null ? null : eyeMinMm! / size.heightMm,
     eyeMaxFromBottom: eyeMaxMm == null ? null : eyeMaxMm! / size.heightMm,
   );
@@ -66,8 +98,10 @@ class DocumentPreset {
     'bg': background,
   };
   static DocumentPreset fromMap(Map value) {
+    // The former EU/Schengen entry never represented a single authority.
+    final id = value['id'] == 'eu' ? 'size-35x45' : value['id'];
     for (final preset in presets) {
-      if (preset.id == value['id']) return preset;
+      if (preset.id == id) return preset;
     }
     return DocumentPreset(
       'custom',
@@ -88,67 +122,147 @@ const presets = [
   DocumentPreset(
     'us',
     'United States',
-    'Passport & visa',
+    'Passport · print',
     Region.americas,
     PhysicalSize(50.8, 50.8),
-    .50,
-    .69,
-    28.6,
-    35,
+    25 / 50.8,
+    35 / 50.8,
+    null,
+    null,
     0xffffffff,
+    backgroundRule: 'White or off-white',
   ),
   DocumentPreset(
-    'eu',
-    'EU / Schengen',
-    'Includes UK & Australia sizes',
-    Region.europe,
-    PhysicalSize(35, 45),
-    .70,
-    .80,
-    23,
-    35,
-    0xffeaeaea,
+    'us-visa',
+    'United States visa',
+    'Visa · print',
+    Region.americas,
+    PhysicalSize(50.8, 50.8),
+    25 / 50.8,
+    35 / 50.8,
+    null,
+    null,
+    0xffffffff,
+    backgroundRule: 'White or off-white',
   ),
   DocumentPreset(
     'ca',
     'Canada',
-    'Passport',
+    'Passport · print',
     Region.americas,
     PhysicalSize(50, 70),
-    .44,
-    .51,
-    30,
-    40,
+    31 / 70,
+    36 / 70,
+    null,
+    null,
     0xffffffff,
+    backgroundRule: 'White or light-colored',
+    captureNote:
+        'Use a commercial photographer and professionally printed, unaltered photos.',
+    illustratedCrownFromTop: .20,
+  ),
+  DocumentPreset(
+    'gb',
+    'United Kingdom',
+    'Passport · print',
+    Region.europe,
+    PhysicalSize(35, 45),
+    29 / 45,
+    34 / 45,
+    null,
+    null,
+    0xffeaeaea,
+    backgroundRule: 'Cream or light gray',
+  ),
+  DocumentPreset(
+    'fr',
+    'France',
+    'Passport & ID · print',
+    Region.europe,
+    PhysicalSize(35, 45),
+    32 / 45,
+    36 / 45,
+    null,
+    null,
+    0xffeaeaea,
+    backgroundRule: 'Light blue or gray; not white',
+    captureNote: 'Use an approved photo booth or a qualified photographer.',
+    excludeHair: true,
+  ),
+  DocumentPreset(
+    'au',
+    'Australia',
+    'Passport · print',
+    Region.asiaPacific,
+    PhysicalSize(35, 45),
+    32 / 45,
+    36 / 45,
+    null,
+    null,
+    0xffffffff,
+    backgroundRule: 'White or light gray',
+    captureNote:
+        'This template uses 35 × 45 mm. Accepted print sizes are 35–40 mm wide and 45–50 mm high.',
   ),
   DocumentPreset(
     'cn',
     'China',
-    'Passport & visa',
+    'Passport photo',
     Region.asiaPacific,
     PhysicalSize(33, 48),
-    .58,
-    .69,
-    28,
-    34,
+    28 / 48,
+    33 / 48,
+    null,
+    null,
     0xffffffff,
+    backgroundRule: 'White',
+    captureNote:
+        'Check head width (15–22 mm) and clearance below the chin (at least 7 mm) manually.',
+    crownGapMm: (min: 3, max: 5),
   ),
   DocumentPreset(
     'jp',
     'Japan',
-    'Passport',
+    'Passport · print',
     Region.asiaPacific,
     PhysicalSize(35, 45),
-    .71,
-    .80,
-    24,
-    33,
+    32 / 45,
+    36 / 45,
+    null,
+    null,
     0xffffffff,
+    backgroundRule: 'Plain, no pattern or shadow',
+    crownGapMm: (min: 2, max: 6),
   ),
+  DocumentPreset(
+    'kr',
+    'South Korea',
+    'Passport · print',
+    Region.asiaPacific,
+    PhysicalSize(35, 45),
+    32 / 45,
+    36 / 45,
+    null,
+    null,
+    0xffffffff,
+    backgroundRule: 'White',
+    excludeHair: true,
+  ),
+  DocumentPreset.commonSize('size-25x35', '25 × 35 mm', PhysicalSize(25, 35)),
+  DocumentPreset.commonSize('size-30x40', '30 × 40 mm', PhysicalSize(30, 40)),
+  DocumentPreset.commonSize('size-35x45', '35 × 45 mm', PhysicalSize(35, 45)),
+  DocumentPreset.commonSize('size-40x50', '40 × 50 mm', PhysicalSize(40, 50)),
+  DocumentPreset.commonSize('size-50x70', '50 × 70 mm', PhysicalSize(50, 70)),
+  DocumentPreset.commonSize('size-1in', '1 × 1 in', PhysicalSize(25.4, 25.4)),
+  DocumentPreset.commonSize('size-2in', '2 × 2 in', PhysicalSize(50.8, 50.8)),
 ];
 
-String mm(double n) =>
-    n == n.roundToDouble() ? n.toStringAsFixed(0) : n.toStringAsFixed(1);
+String mm(double n) {
+  final whole = n.roundToDouble();
+  return (n - whole).abs() < 1e-9
+      ? whole.toStringAsFixed(0)
+      : n.toStringAsFixed(1);
+}
 
 class PreparedPhoto {
   const PreparedPhoto(this.bytes, this.size, this.sourceSize);

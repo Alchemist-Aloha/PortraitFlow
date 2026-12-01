@@ -612,12 +612,16 @@ class _CameraGuide extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4;
     final w = size.width, h = size.height;
-    final chin = h * .87,
-        crown = chin - h * (preset.headMin + preset.headMax) / 2;
+    final frame = Offset.zero & size;
+    canvas.drawRect(frame, edge);
+    canvas.drawRect(frame, ink);
+    final headRatio = preset.targetHeadRatio;
+    if (headRatio == null) return;
+    final crown = h * preset.targetCrownFromTop;
+    final chin = crown + h * headRatio;
     final top = crown + (chin - crown) * .38;
     final x = w / 2;
     final r = math.min(w * .26, (chin - crown) * .33);
-    final outer = Path()..addRect(Offset.zero & size);
     final contour = Path()
       ..moveTo(x, crown)
       ..cubicTo(x - r, crown, x - r, top, x - r, top)
@@ -632,7 +636,6 @@ class _CameraGuide extends CustomPainter {
       ..quadraticBezierTo(x + r * .55, chin * 1.06, x + r, chin * 1.06)
       ..quadraticBezierTo(w * .88, chin * 1.07, w * .92, h);
     for (final p in [edge, ink]) {
-      canvas.drawPath(outer, p);
       canvas.drawPath(contour, p);
     }
     if (preset.eyeMinMm case final min?) {

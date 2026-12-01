@@ -105,6 +105,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         preset: preset,
         crop: controller.value,
         background: preset.background,
+        replaceBackground: false,
       );
       controller.dispose();
       final id = await store.add(bytes, file.name, prepared, initial);
@@ -183,12 +184,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context), colors = theme.colorScheme;
     final recents = ref.watch(recentsProvider);
+    String normalize(String text) =>
+        text.toLowerCase().replaceAll('×', 'x').replaceAll(' ', '');
+    final query = normalize(_query);
     final shown = [
       for (final preset in [...presets, ?_custom])
-        if ((_region == Region.popular || preset.region == _region) &&
-            '${preset.name} ${preset.detail} ${preset.dimensions}'
-                .toLowerCase()
-                .contains(_query))
+        if ((_region == Region.popular
+                ? preset.region != Region.sizes || query.isNotEmpty
+                : preset.region == _region) &&
+            normalize(
+              '${preset.name} ${preset.detail} ${preset.dimensions}',
+            ).contains(query))
           preset,
     ];
     return CallbackShortcuts(
@@ -256,7 +262,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Choose the size required by your issuing authority.',
+                      'Choose your issuing authority’s format or a size-only template.',
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
                     const SizedBox(height: 15),
@@ -659,12 +665,14 @@ class _PresetTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall,
           ),
-          trailing: Text(
-            preset.dimensions,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          ),
+          trailing: preset.name == preset.dimensions
+              ? null
+              : Text(
+                  preset.dimensions,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
           onTap: select,
         ),
       ),
@@ -705,7 +713,7 @@ class PresetPlate extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Framing guide',
+                          preset.detail,
                           style: TextStyle(color: colors.onSurfaceVariant),
                         ),
                       ],
@@ -716,8 +724,7 @@ class PresetPlate extends StatelessWidget {
               ),
             ),
             Semantics(
-              label:
-                  '${preset.dimensions} framing drawing. Crown, chin, and eye-line guides.',
+              label: '${preset.dimensions} framing drawing.',
               child: SizedBox(
                 height: 266,
                 child: CustomPaint(painter: _Blueprint(preset)),
@@ -729,17 +736,36 @@ class PresetPlate extends StatelessWidget {
                 spacing: 22,
                 runSpacing: 12,
                 children: [
-                  _Measure('Head height', preset.headRange),
-                  _Measure('Eyes from bottom', preset.eyeRange),
-                  _Measure('Background', switch (preset.background) {
-                    0xffffffff => 'White',
-                    0xffeaeaea => 'Light gray',
-                    _ =>
-                      '#${(preset.background & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}',
-                  }),
+                  if (preset.headMin != null)
+                    _Measure(
+                      preset.excludeHair ? 'Skull to chin' : 'Crown to chin',
+                      preset.headRange,
+                    ),
+                  if (preset.crownGapMm != null)
+                    _Measure('Crown from top', preset.crownRange),
+                  if (preset.eyeMinMm != null)
+                    _Measure('Eyes from bottom', preset.eyeRange),
+                  if (preset.region != Region.sizes)
+                    _Measure(
+                      'Background',
+                      preset.backgroundRule ??
+                          '#${(preset.background & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+                    ),
+                  if (preset.region == Region.sizes)
+                    const Text('No document framing or background rules.'),
                 ],
               ),
             ),
+            if (preset.captureNote case final note?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(17, 0, 17, 17),
+                child: Text(
+                  note,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -806,9 +832,51 @@ class _Blueprint extends CustomPainter {
     canvas.drawRect(r, Paint()..color = const Color(0xff24435a));
     canvas.drawRect(r, ink);
     final center = r.center.dx;
-    final chin = r.top + h * .88;
-    final crown = chin - h * (preset.headMin + preset.headMax) / 2;
-    final head = chin - crown;
+    if (preset.targetHeadRatio case final headRatio?) {
+      _drawPortrait(canvas, r, ink, headRatio);
+    }
+    final y = r.bottom + 17, x = r.right + 16;
+    canvas.drawLine(Offset(r.left, y), Offset(r.right, y), ink);
+    for (final end in [r.left, r.right]) {
+      canvas.drawLine(Offset(end, y - 4), Offset(end, y + 4), ink);
+    }
+    canvas.drawLine(Offset(x, r.top), Offset(x, r.bottom), ink);
+    for (final end in [r.top, r.bottom]) {
+      canvas.drawLine(Offset(x - 4, end), Offset(x + 4, end), ink);
+    }
+    void tag(String label, Offset p, {bool vertical = false}) {
+      final text = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            color: Color(0xffe3f5ff),
+            fontFamily: 'Inter',
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      if (vertical) canvas.rotate(-math.pi / 2);
+      text.paint(canvas, Offset(-text.width / 2, 0));
+      canvas.restore();
+      text.dispose();
+    }
+
+    tag('${mm(preset.size.widthMm)} mm', Offset(center, y + 8));
+    tag(
+      '${mm(preset.size.heightMm)} mm',
+      Offset(x + 7, r.center.dy),
+      vertical: true,
+    );
+  }
+
+  void _drawPortrait(Canvas canvas, Rect r, Paint ink, double headRatio) {
+    final w = r.width, h = r.height, center = r.center.dx;
+    final crown = r.top + h * preset.targetCrownFromTop;
+    final head = h * headRatio, chin = crown + head;
     final xRadius = math.min(w * .28, head * .32);
     final face = Path()
       ..moveTo(center, crown)
@@ -885,42 +953,6 @@ class _Blueprint extends CustomPainter {
     }
     _dash(canvas, Offset(center, r.top), Offset(center, r.bottom), ink);
     canvas.restore();
-    final y = r.bottom + 17, x = r.right + 16;
-    canvas.drawLine(Offset(r.left, y), Offset(r.right, y), ink);
-    for (final end in [r.left, r.right]) {
-      canvas.drawLine(Offset(end, y - 4), Offset(end, y + 4), ink);
-    }
-    canvas.drawLine(Offset(x, r.top), Offset(x, r.bottom), ink);
-    for (final end in [r.top, r.bottom]) {
-      canvas.drawLine(Offset(x - 4, end), Offset(x + 4, end), ink);
-    }
-    void tag(String label, Offset p, {bool vertical = false}) {
-      final text = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: const TextStyle(
-            color: Color(0xffe3f5ff),
-            fontFamily: 'Inter',
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      canvas.save();
-      canvas.translate(p.dx, p.dy);
-      if (vertical) canvas.rotate(-math.pi / 2);
-      text.paint(canvas, Offset(-text.width / 2, 0));
-      canvas.restore();
-      text.dispose();
-    }
-
-    tag('${mm(preset.size.widthMm)} mm', Offset(center, y + 8));
-    tag(
-      '${mm(preset.size.heightMm)} mm',
-      Offset(x + 7, r.center.dy),
-      vertical: true,
-    );
   }
 
   void _dash(Canvas canvas, Offset a, Offset b, Paint p) {

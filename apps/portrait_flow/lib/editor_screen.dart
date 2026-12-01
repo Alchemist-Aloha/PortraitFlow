@@ -94,7 +94,7 @@ class _EditorState extends ConsumerState<_Editor> {
   late final EditHistory _history;
   late final LocalProjects _store;
   OrientedPortraitFace? _face;
-  ({Offset crown, Offset chin})? _estimatedHead;
+  ({Offset crown, Offset skull, Offset chin})? _estimatedHead;
   MatteResult? _matte;
   MemoryImage? _preview;
   EditSessionState? _before;
@@ -182,7 +182,8 @@ class _EditorState extends ConsumerState<_Editor> {
     final face = _face;
     if (face == null) return;
     final bounds = face.face.bounds;
-    var crown = math.max(0.0, bounds.top - bounds.height * .24);
+    final skull = math.max(0.0, bounds.top - bounds.height * .24);
+    var crown = skull;
     final matte = _matte;
     if (matte != null) {
       final size = face.clockwiseQuarterTurns.isOdd
@@ -219,6 +220,7 @@ class _EditorState extends ConsumerState<_Editor> {
     setState(
       () => _estimatedHead = (
         crown: face.sourcePoint(Offset(bounds.center.dx, crown)),
+        skull: face.sourcePoint(Offset(bounds.center.dx, skull)),
         chin: face.sourcePoint(bounds.bottomCenter),
       ),
     );
@@ -287,17 +289,35 @@ class _EditorState extends ConsumerState<_Editor> {
   void _fit({bool saveAsUndo = true}) {
     final face = _face, head = _estimatedHead, edit = _edit;
     if (face == null || head == null || edit == null) return;
-    if (saveAsUndo) _begin();
     final preset = edit.preset;
+    final targetHead = preset.targetHeadRatio;
+    if (targetHead == null) return;
+    final crown = preset.excludeHair ? head.skull : head.crown;
+    final headAxis = head.chin - crown;
+    final double targetEyes;
+    if (preset.eyeMinMm case final min?) {
+      targetEyes = (min + preset.eyeMaxMm!) / (2 * preset.size.heightMm);
+    } else {
+      // Project onto the same leveled vertical axis that the crop fitter uses.
+      final eyeLine = face.rightEye - face.leftEye;
+      double down(Offset delta) =>
+          eyeLine.dx * delta.dy - eyeLine.dy * delta.dx;
+      final headHeight = down(headAxis);
+      if (headHeight <= 0) return;
+      final eyes = Offset.lerp(face.leftEye, face.rightEye, .5)!;
+      targetEyes =
+          1 -
+          preset.targetCrownFromTop -
+          targetHead * down(eyes - crown) / headHeight;
+    }
+    if (saveAsUndo) _begin();
     _crop.snapToLandmarks(
       headBounds: face.face.bounds,
-      headAxis: head.chin - head.crown,
+      headAxis: headAxis,
       leftEye: face.leftEye,
       rightEye: face.rightEye,
-      targetHeadRatio: (preset.headMin + preset.headMax) / 2,
-      targetEyeFromBottom: preset.eyeMinMm == null
-          ? .61
-          : (preset.eyeMinMm! + preset.eyeMaxMm!) / (2 * preset.size.heightMm),
+      targetHeadRatio: targetHead,
+      targetEyeFromBottom: targetEyes,
     );
     if (saveAsUndo) {
       _finish();
@@ -639,6 +659,10 @@ class _EditorState extends ConsumerState<_Editor> {
   }
 
   Widget _canvas(EditSessionState edit) {
+    final preset = edit.preset;
+    final hasGuides = preset.headMin != null;
+    final showGuides = hasGuides && _guides && !_comparing;
+    final useDocumentGuides = preset.region != Region.custom;
     final brush =
         _tool == _Tool.background &&
         _brush != _Brush.off &&
@@ -692,16 +716,34 @@ class _EditorState extends ConsumerState<_Editor> {
                   16,
                   height > 160 ? 64 : 48,
                 ),
-                child: BiometricCropOverlay(
-                  controller: _crop,
-                  image: _comparing ? _source : (_preview ?? _source),
-                  guides: edit.preset.guides,
-                  showGuides: _guides && !_comparing,
-                  highlightedGuide: _highlight,
-                  onEditStart: _begin,
-                  onEditEnd: brush ? _endStroke : _finish,
-                  onBrushPoint: brush ? _brushPoint : null,
-                  onCompare: _compare,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    BiometricCropOverlay(
+                      controller: _crop,
+                      image: _comparing ? _source : (_preview ?? _source),
+                      guides: useDocumentGuides
+                          ? const CropGuides(headMin: 0, headMax: 0)
+                          : preset.guides,
+                      showGuides: showGuides && !useDocumentGuides,
+                      highlightedGuide: _highlight,
+                      onEditStart: _begin,
+                      onEditEnd: brush ? _endStroke : _finish,
+                      onBrushPoint: brush ? _brushPoint : null,
+                      onCompare: _compare,
+                    ),
+                    if (showGuides && useDocumentGuides)
+                      IgnorePointer(
+                        child: Center(
+                          child: AspectRatio(
+                            aspectRatio: preset.aspectRatio,
+                            child: CustomPaint(
+                              painter: _DocumentGuides(preset, _highlight),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (_matting)
@@ -736,15 +778,16 @@ class _EditorState extends ConsumerState<_Editor> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _canvasButton(
-                          Icons.auto_fix_high,
-                          _faceLoading
-                              ? 'Finding facial landmarks'
-                              : _face == null
-                              ? 'No single face found'
-                              : 'Auto-fit to eyes',
-                          _face == null ? null : _fit,
-                        ),
+                        if (hasGuides)
+                          _canvasButton(
+                            Icons.auto_fix_high,
+                            _faceLoading
+                                ? 'Finding facial landmarks'
+                                : _face == null
+                                ? 'No single face found'
+                                : 'Auto-fit framing',
+                            _face == null ? null : _fit,
+                          ),
                         Tooltip(
                           message: 'Hold to compare original',
                           child: Semantics(
@@ -776,11 +819,12 @@ class _EditorState extends ConsumerState<_Editor> {
                             ),
                           ),
                         ),
-                        _canvasButton(
-                          _guides ? Icons.grid_on : Icons.grid_off,
-                          _guides ? 'Hide guides' : 'Show guides',
-                          () => setState(() => _guides = !_guides),
-                        ),
+                        if (hasGuides)
+                          _canvasButton(
+                            _guides ? Icons.grid_on : Icons.grid_off,
+                            _guides ? 'Hide guides' : 'Show guides',
+                            () => setState(() => _guides = !_guides),
+                          ),
                         SizedBox(
                           height: 22,
                           child: VerticalDivider(
@@ -943,6 +987,11 @@ class _EditorState extends ConsumerState<_Editor> {
             }
           },
         ),
+        if (selected.captureNote case final note?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+          ),
         const SizedBox(height: 8),
         _slider(
           'Rotation',
@@ -1006,6 +1055,11 @@ class _EditorState extends ConsumerState<_Editor> {
                 }
               : null,
         ),
+        if (edit.preset.backgroundRule != null)
+          Text(
+            'Use the original background if the authority requires an unaltered photo.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         if (_matteError case final error?) ...[
           Text(error),
           TextButton(
@@ -1217,17 +1271,19 @@ class _EditorState extends ConsumerState<_Editor> {
   List<_Check> _checks(EditSessionState edit) {
     final preset = edit.preset, crop = edit.crop;
     final face = _face, head = _estimatedHead;
-    final headRatio = head == null
+    final crown = head == null
         ? null
-        : ((crop.project(head.chin) - crop.project(head.crown)).dy /
-              crop.rect.height);
+        : crop.project(preset.excludeHair ? head.skull : head.crown).dy;
+    final mmPerPixel = preset.size.heightMm / crop.rect.height;
+    final headMm = crown == null
+        ? null
+        : (crop.project(head!.chin).dy - crown) * mmPerPixel;
+    final crownMm = crown == null ? null : (crown - crop.rect.top) * mmPerPixel;
     final eyes = face == null
         ? null
         : crop.rect.bottom -
               crop.project(Offset.lerp(face.leftEye, face.rightEye, .5)!).dy;
-    final eyeMm = eyes == null
-        ? null
-        : eyes / crop.rect.height * preset.size.heightMm;
+    final eyeMm = eyes == null ? null : eyes * mmPerPixel;
     final roll = face == null
         ? null
         : _eyeTilt(crop.project(face.rightEye) - crop.project(face.leftEye));
@@ -1245,38 +1301,48 @@ class _EditorState extends ConsumerState<_Editor> {
         ? 'Waiting for facial landmarks.'
         : 'No single face detected. Use the framing guides.';
     return [
+      if (preset.headMin case final min?)
+        _Check(
+          'Head height',
+          'head',
+          headMm == null
+              ? null
+              : headMm >= min * preset.size.heightMm &&
+                    headMm <= preset.headMax! * preset.size.heightMm,
+          headMm == null
+              ? unknown
+              : '${mm(headMm)} mm estimated. Aim for ${preset.headRange} '
+                    '${preset.excludeHair ? 'from skull to chin, excluding hair' : 'from crown to chin'}.',
+        ),
+      if (preset.crownGapMm case final gap?)
+        _Check(
+          'Crown clearance',
+          'crown',
+          crownMm == null ? null : crownMm >= gap.min && crownMm <= gap.max,
+          crownMm == null
+              ? unknown
+              : '${mm(crownMm)} mm from the top. Aim for ${preset.crownRange}.',
+        ),
+      if (preset.eyeMinMm case final min?)
+        _Check(
+          'Eye line',
+          'eyes',
+          eyeMm == null ? null : eyeMm >= min && eyeMm <= preset.eyeMaxMm!,
+          eyeMm == null
+              ? unknown
+              : '${mm(eyeMm)} mm from the bottom. Move the eyes into the marked band.',
+        ),
+      if (preset.headMin != null)
+        _Check(
+          'Head tilt',
+          'eyes',
+          roll == null ? null : roll <= 2,
+          roll == null
+              ? unknown
+              : '${roll.toStringAsFixed(1)}° estimated. Rotate until the eyes are within 2° of level.',
+        ),
       _Check(
-        'Head proportion',
-        'head',
-        headRatio == null
-            ? null
-            : headRatio >= preset.headMin && headRatio <= preset.headMax,
-        headRatio == null
-            ? unknown
-            : '${(headRatio * 100).round()}% estimated. Zoom to fit the ${preset.headRange} crown-to-chin range.',
-      ),
-      _Check(
-        'Eye line',
-        'eyes',
-        eyeMm == null || preset.eyeMinMm == null
-            ? null
-            : eyeMm >= preset.eyeMinMm! && eyeMm <= preset.eyeMaxMm!,
-        preset.eyeMinMm == null
-            ? 'This format has no eye-line guide.'
-            : eyeMm == null
-            ? unknown
-            : '${mm(eyeMm)} mm from the bottom. Move the eyes into the marked band.',
-      ),
-      _Check(
-        'Head tilt',
-        'eyes',
-        roll == null ? null : roll <= 2,
-        roll == null
-            ? unknown
-            : '${roll.toStringAsFixed(1)}° estimated. Rotate until the eyes are within 2° of level.',
-      ),
-      _Check(
-        'Resolution',
+        'Print resolution',
         'frame',
         dpi >= 300,
         '${dpi.floor()} DPI at ${preset.dimensions}. Use a larger crop or higher-resolution source if under 300 DPI.',
@@ -1330,6 +1396,65 @@ class _EditorState extends ConsumerState<_Editor> {
       ),
     );
   }
+}
+
+class _DocumentGuides extends CustomPainter {
+  const _DocumentGuides(this.preset, this.highlight);
+
+  final DocumentPreset preset;
+  final String? highlight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint()..color = const Color(0xffafe2ff);
+    final shade = Paint()
+      ..color = const Color(0x8c162b39)
+      ..strokeWidth = 3;
+
+    void rail(Offset a, Offset b) {
+      canvas.drawLine(a, b, shade);
+      canvas.drawLine(a, b, ink);
+    }
+
+    void band(double low, double high, String key) {
+      canvas.drawRect(
+        Rect.fromLTRB(0, low, size.width, high),
+        Paint()
+          ..color = highlight == key
+              ? const Color(0x66ffc973)
+              : const Color(0x2674cfff),
+      );
+      rail(Offset(0, low), Offset(size.width, low));
+      rail(Offset(0, high), Offset(size.width, high));
+    }
+
+    if (preset.crownGapMm case final gap?) {
+      final scale = size.height / preset.size.heightMm;
+      final top = gap.min * scale, bottom = gap.max * scale;
+      band(top, bottom, 'crown');
+      band(
+        top + preset.headMin! * size.height,
+        bottom + preset.headMax! * size.height,
+        'head',
+      );
+    } else {
+      final chin = preset.targetCrownFromTop + preset.targetHeadRatio!;
+      band(
+        (chin - preset.headMax!) * size.height,
+        (chin - preset.headMin!) * size.height,
+        'head',
+      );
+      band((chin - .018) * size.height, (chin + .018) * size.height, 'head');
+    }
+    final x = size.width / 2;
+    for (double y = 0; y < size.height; y += 10) {
+      rail(Offset(x, y), Offset(x, math.min(y + 5, size.height)));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DocumentGuides oldDelegate) =>
+      oldDelegate.preset != preset || oldDelegate.highlight != highlight;
 }
 
 class _Check {

@@ -55,18 +55,23 @@ Running a neural network is only half the job. When you extract a person photogr
 
 ## 3. Biometric Standards and Print Sheet Geometry
 
-Every preset in the app encodes physical dimensions and biometric ratios defined by \*\*ICAO Doc 9303\*\* and \*\*ISO/IEC 19794-5\*\*. Storing dimensions strictly in physical millimeters avoids DPI rounding drift across screens, PDFs, and raster exports.
+Document presets follow the issuing authority’s published geometry for the application type listed below. Millimeters define the output size; the framing guides and automated assessments are estimates, not an acceptance check.
 
 ### Built-In Document Presets
 
-| Document Preset | Physical Size | Head Height Ratio (Chin to Crown) | Eye Line From Bottom | Standard Background |
+| Document preset | Output size (width × height) | Vertical head measure | Plain background | Official source |
 | --- | --- | --- | --- | --- |
-| \*\*US Passport / Visa\*\* | 50.8 x 50.8 mm (2 x 2 in) | 50% to 69% (25 to 35 mm) | 28.6 to 35.0 mm (1 1/8 to 1 3/8 in) | Pure white \`#FFFFFF\` or off-white |
-| \*\*EU / Schengen / UK / AU\*\* | 35 x 45 mm | 70% to 80% (32 to 36 mm) | 23 to 35 mm | Light gray \`#EAEAEA\` or off-white |
-| \*\*Canada Passport\*\* | 50 x 70 mm | 44% to 51% (31 to 36 mm) | 30 to 40 mm | Pure white \`#FFFFFF\` |
-| \*\*China Passport / Visa\*\* | 33 x 48 mm | 58% to 69% (28 to 33 mm) | 28 to 34 mm | Pure white \`#FFFFFF\` |
-| \*\*Japan Passport\*\* | 35 x 45 mm | 71% to 80% (32 to 36 mm) | 24 to 33 mm | White or light blue \`#E3F2FD\` |
-| \*\*Custom\*\* | User-defined mm or in | User-defined % bounds | Optional guide | Custom solid swatch |
+| United States passport, print | 2 × 2 in (50.8 × 50.8 mm) | 25–35 mm, including hair | White or off-white | [U.S. Department of State](https://travel.state.gov/en/passports/apply/help/photos.html), [U.S. Embassy](https://pl.usembassy.gov/photo-requirements/) |
+| United States visa, print | 2 × 2 in (50.8 × 50.8 mm) | 25–35 mm, including hair | White or off-white | [U.S. Department of State](https://travel.state.gov/content/travel/en/us-visas/visa-information-resources/photos.html) |
+| Canada passport, print | 50 × 70 mm | 31–36 mm | White or light-colored | [IRCC](https://www.canada.ca/en/immigration-refugees-citizenship/services/canadian-passports/photos.html) |
+| United Kingdom passport, print | 35 × 45 mm | 29–34 mm | Cream or light gray | [HM Passport Office](https://www.gov.uk/photos-for-passports/photo-requirements) |
+| France passport and ID, print | 35 × 45 mm | 32–36 mm, excluding hair | Light blue or gray; not white | [Service Public](https://www.service-public.gouv.fr/particuliers/vosdroits/F10619) |
+| Australia passport, print | 35 × 45 mm template; 35–40 × 45–50 mm accepted | 32–36 mm | White or light gray | [Australian Consulate photo guide](https://hcmc.vietnam.embassy.gov.au/files/hchi/passport-photo-guidelines.pdf) |
+| China passport | 33 × 48 mm | 28–33 mm; crown 3–5 mm from the top | White | [Chinese Embassy photo guide](https://es.china-embassy.gov.cn/lqsw/lingshi1/lingshi2/202506/t20250604_11640934.htm) |
+| Japan passport, print | 35 × 45 mm | 32–36 mm; crown 2–6 mm from the top | Plain, no pattern or shadow | [Ministry of Foreign Affairs](https://www.mofa.go.jp/mofaj/toko/passport/ic_photo.html), [dimensions diagram](https://www.mofa.go.jp/mofaj/files/100171389.pdf) |
+| South Korea passport, print | 35 × 45 mm | 32–36 mm, excluding hair | White | [Ministry of Foreign Affairs](https://www.passport.go.kr/home/kor/contents.do?menuPos=32) |
+
+Common sizes (25 × 35, 30 × 40, 35 × 45, 40 × 50 and 50 × 70 mm; 1 × 1 and 2 × 2 in) are dimensions only. The former EU / Schengen preset reopens as the 35 × 45 mm size-only template without moving the saved crop. Rules vary by application and consulate; check the [Schengen application guidance](https://home-affairs.ec.europa.eu/policies/schengen/visa-policy/applying-schengen-visa_en) or your issuing office rather than inferring rules from dimensions. Custom presets can still define head ratios, an eye-line band and a background swatch.
 
 ### Paper Sizes and N-Up Packing Math
 
@@ -444,12 +449,12 @@ The app implements Material 3 window size classes so desktop and tablet builds f
 #### 1. Studio Home and Preset Selector
 
 \* \*\*Hero Entry:\*\* Two prominent Material 3 tonal action cards at the top: \*\*Take Photo\*\* (opens guided camera) and \*\*Import Photo\*\* (opens system photo picker or desktop file dialog, plus drag-and-drop dropzone on desktop/web).
-\* \*\*Country & Document Picker:\*\* Fast filterable search bar paired with scrollable Material 3 \`FilterChip\` categories (Popular, Americas, Europe, Asia-Pacific, Custom). Selecting a preset displays a crisp blueprint diagram showing exact dimensions and head ratio before capture even begins.
+\* \*\*Country & Document Picker:\*\* Search across names and dimensions, or filter by region, Common sizes, or Custom. The blueprint always shows the output dimensions and adds document-specific framing only when applicable.
 \* \*\*Recent Local Projects:\*\* Compact horizontal strip of locally cached edit sessions so users can reprint a sheet later in a different paper size without re-taking the photo.
 
 #### 2. Guided Live Camera
 
-\* \*\*Viewfinder Framing:\*\* Live feed from \`camera\` / \`camera\_desktop\` overlaid with a clean vector head-and-shoulders silhouette scaled to the chosen country preset.
+\* \*\*Viewfinder Framing:\*\* Live feed from \`camera\` / \`camera\_desktop\` with a frame matching the selected format and a head-and-shoulders guide for document presets.
 \* \*\*Real-Time Readiness Indicators:\*\* Running BlazeFace on throttled preview frames (every 150 ms) drives three unobtrusive status pills at the top of the viewfinder: \*\*Distance\*\* (Move closer / Good / Step back), \*\*Head Level\*\* (green when roll is within plus or minus 2 degrees), and \*\*Lighting\*\* (flags harsh left-right luminance imbalance across the face).
 \* \*\*Desktop Mirroring Normalization:\*\* \`camera\_desktop\` mirrors macOS and Linux preview/stream frames natively while Windows only mirrors the preview widget. The viewfinder normalizes overlay coordinate transforms per platform so the guide aligns accurately with the user's face on every OS.
 \* \*\*Capture Controls:\*\* Large tactile shutter button, 3-second/5-second self-timer toggle for hands-free framing against a wall, and front/rear or multi-webcam switcher.
