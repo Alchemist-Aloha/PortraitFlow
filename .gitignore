@@ -1,0 +1,7 @@
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+coverage/
+**/example/pubspec.lock
+.impeccable/review/
+apps/portrait_flow/web/image-worker.js

@@ -1,0 +1,8 @@
+{
+  "name": "PortraitFlow",
+  "tokens": {
+    "color": {"seed": "#2B5B84", "opticalMatte": "#1C1E21", "blueprint": "#1B3447", "blueprintLine": "#A8D8F5", "trim": "#9E9E9E"},
+    "typography": {"family": "Inter", "numericFeatures": "tabular figures"},
+    "layout": {"mediumDp": 600, "expandedDp": 840, "expandedInspectorDp": 320}
+  }
+}

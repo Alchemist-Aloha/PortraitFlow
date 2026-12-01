@@ -1,0 +1,19 @@
+name: Flutter checks
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed apps/portrait_flow/lib apps/portrait_flow/test apps/portrait_flow/tool packages
+      - run: flutter analyze --no-pub
+      - working-directory: apps/portrait_flow
+        run: flutter test --no-pub test/portrait_render_test.dart ../../packages/biometric_crop_overlay/test/crop_test.dart ../../packages/portrait_matte_onnx/test/portrait_pixels_test.dart ../../packages/print_sheet_composer/test/print_sheet_test.dart
+      - working-directory: apps/portrait_flow
+        run: sh tool/build_web.sh --no-wasm-dry-run
