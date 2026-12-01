@@ -44,11 +44,10 @@ packages:
   biometric_crop_overlay:
     dependency: transitive
     description:
-      path: "."
-      ref: fa3c6155b2e5b169ac66bfbac7fa768f7ae5ff31
-      resolved-ref: fa3c6155b2e5b169ac66bfbac7fa768f7ae5ff31
-      url: "https://github.com/Alchemist-Aloha/biometric_crop_overlay.git"
-    source: git
+      name: biometric_crop_overlay
+      sha256: "5f91dee7e2bb4357a3e1413f682924451d89982abf78cce6f88a1b2f7178475e"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   boolean_selector:
     dependency: transitive
@@ -721,11 +720,10 @@ packages:
   portrait_matte_onnx:
     dependency: transitive
     description:
-      path: "."
-      ref: c2e38e0e968ddb8bdc83fc67cfb57e284ebe6afd
-      resolved-ref: c2e38e0e968ddb8bdc83fc67cfb57e284ebe6afd
-      url: "https://github.com/Alchemist-Aloha/portrait_matte_onnx.git"
-    source: git
+      name: portrait_matte_onnx
+      sha256: "47cb648a9afd9e24b62cc33459543ebb1a505bcfdcb0e2128147eaada943c3d6"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   posix:
     dependency: transitive
@@ -738,11 +736,10 @@ packages:
   print_sheet_composer:
     dependency: transitive
     description:
-      path: "."
-      ref: "09c29456566ae79ae5f2e9b036516241dbca118a"
-      resolved-ref: "09c29456566ae79ae5f2e9b036516241dbca118a"
-      url: "https://github.com/Alchemist-Aloha/print_sheet_composer.git"
-    source: git
+      name: print_sheet_composer
+      sha256: "65a43bc014b5caeba94c974e06459971b81395d2936bce250570c6fa57d947c7"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   printing:
     dependency: transitive
